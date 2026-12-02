@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SenseSpace — AR iPhone</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    #ar-container { position: fixed; inset: 0; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+      "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="ar-container"></div>
+  <div id="overlay">
+    <div id="status">Chargement…</div>
+    <div class="bottom">
+      <div id="hud-info">En attente d'une prédiction</div>
+      <button class="primary" id="btn-next">Analyser l'échantillon suivant</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { MindARThree } from 'mindar-image-three';
+    import { CONFIG } from './js/config.js';
+    import { createAvatar } from './js/avatar.js';
+    import { nextPrediction } from './js/api.js';
+    import { updateHud, setStatus } from './js/hud.js';
+
+    const mindar = new MindARThree({
+      container: document.getElementById('ar-container'),
+      imageTargetSrc: CONFIG.MARKER_URL,
+      uiScanning: 'no',
+    });
+    const { renderer, scene, camera } = mindar;
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 3));
+    const dir = new THREE.DirectionalLight(0xffffff, 2);
+    dir.position.set(0, 2, 3);
+    scene.add(dir);
+
+    // Ancre = le marqueur. Unité = largeur du marqueur.
+    const anchor = mindar.addAnchor(0);
+    const avatar = await createAvatar(CONFIG.AVATAR_HEIGHT_IPHONE);
+    // Marqueur posé à plat au sol : son axe +z pointe vers le haut,
+    // on redresse donc l'avatar (son axe y) le long de cet axe.
+    avatar.root.rotation.x = Math.PI / 2;
+    anchor.group.add(avatar.root);
+
+    anchor.onTargetFound = () => setStatus('Marqueur détecté ✅');
+    anchor.onTargetLost = () => setStatus('Visez le marqueur posé au sol');
+
+    async function refresh() {
+      const p = await nextPrediction();
+      avatar.setActivity(p.activity, p.confidence, p.mock);
+      updateHud(p);
+    }
+    document.getElementById('btn-next').addEventListener('click', refresh);
+    await refresh();
+
+    setStatus('Autorisez la caméra, puis visez le marqueur');
+    await mindar.start();
+    setStatus('Visez le marqueur posé au sol');
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      avatar.mixer.update(clock.getDelta());
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>

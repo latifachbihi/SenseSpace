@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SenseSpace — AR Android</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="overlay">
+    <div id="status">Chargement de l'avatar…</div>
+    <div class="bottom">
+      <div id="hud-info">En attente d'une prédiction</div>
+      <button class="primary" id="btn-next">Analyser l'échantillon suivant</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { ARButton } from 'three/addons/webxr/ARButton.js';
+    import { CONFIG } from './js/config.js';
+    import { createAvatar } from './js/avatar.js';
+    import { nextPrediction } from './js/api.js';
+    import { updateHud, setStatus } from './js/hud.js';
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 30);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 3));
+    const dir = new THREE.DirectionalLight(0xffffff, 2);
+    dir.position.set(1, 3, 2);
+    scene.add(dir);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(devicePixelRatio);
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.xr.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const overlay = document.getElementById('overlay');
+    // Les touches sur les boutons ne doivent pas déplacer l'avatar
+    overlay.addEventListener('beforexrselect', (e) => e.preventDefault());
+
+    document.body.appendChild(ARButton.createButton(renderer, {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay'],
+      domOverlay: { root: overlay },
+    }));
+
+    // Réticule : cercle posé sur le sol détecté
+    const reticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.12, 0.16, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x6366f1 })
+    );
+    reticle.matrixAutoUpdate = false;
+    reticle.visible = false;
+    scene.add(reticle);
+
+    const avatar = await createAvatar(CONFIG.AVATAR_HEIGHT_ANDROID);
+    avatar.root.visible = false;
+    scene.add(avatar.root);
+    setStatus("Touchez « Start AR », puis visez le sol");
+
+    async function refresh() {
+      const p = await nextPrediction();
+      avatar.setActivity(p.activity, p.confidence, p.mock);
+      updateHud(p);
+    }
+    document.getElementById('btn-next').addEventListener('click', refresh);
+    await refresh();
+
+    // Toucher l'écran : poser (ou déplacer) l'avatar sur le sol
+    const controller = renderer.xr.getController(0);
+    controller.addEventListener('select', () => {
+      if (!reticle.visible) return;
+      reticle.matrix.decompose(avatar.root.position, avatar.root.quaternion, avatar.root.scale);
+      // L'avatar regarde vers l'utilisateur
+      const camPos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      avatar.root.lookAt(camPos.x, avatar.root.position.y, camPos.z);
+      avatar.root.visible = true;
+      setStatus("Avatar placé · touchez le sol pour le déplacer");
+    });
+    scene.add(controller);
+
+    let hitTestSource = null;
+    let requested = false;
+    const clock = new THREE.Clock();
+
+    renderer.setAnimationLoop((t, frame) => {
+      avatar.mixer.update(clock.getDelta());
+
+      if (frame) {
+        const session = renderer.xr.getSession();
+        if (!requested) {
+          session.requestReferenceSpace('viewer').then((space) =>
+            session.requestHitTestSource({ space }).then((src) => (hitTestSource = src))
+          );
+          session.addEventListener('end', () => { requested = false; hitTestSource = null; });
+          requested = true;
+          setStatus('Bougez doucement le téléphone pour détecter le sol');
+        }
+        if (hitTestSource) {
+          const hits = frame.getHitTestResults(hitTestSource);
+          if (hits.length) {
+            const pose = hits[0].getPose(renderer.xr.getReferenceSpace());
+            reticle.visible = true;
+            reticle.matrix.fromArray(pose.transform.matrix);
+            if (!avatar.root.visible) setStatus("Sol détecté · touchez l'écran pour poser l'avatar");
+          } else {
+            reticle.visible = false;
+          }
+        }
+      }
+      renderer.render(scene, camera);
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>

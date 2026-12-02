@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SenseSpace</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="home">
+    <h1>SenseSpace</h1>
+    <p>Reconnaissance d'activité humaine par Wi-Fi (CSI) et IA, visualisée en réalité augmentée.</p>
+    <p id="detect">Détection de votre téléphone…</p>
+
+    <a class="card" href="ar-android.html" id="link-android">
+      <strong>Mode Android</strong> (WebXR)<br>
+      <small>Le sol est détecté automatiquement. Touchez l'écran pour poser l'avatar.</small>
+    </a>
+    <a class="card" href="ar-iphone.html" id="link-iphone">
+      <strong>Mode iPhone</strong> (marqueur)<br>
+      <small>Posez le marqueur ci-dessous au sol, puis visez-le avec la caméra.</small>
+      <img class="marker" id="marker-img" alt="Marqueur à imprimer">
+    </a>
+  </div>
+
+  <script type="module">
+    import { CONFIG } from './js/config.js';
+    document.getElementById('marker-img').src = CONFIG.MARKER_IMAGE;
+
+    const detect = document.getElementById('detect');
+    let webxr = false;
+    try {
+      webxr = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar'));
+    } catch (e) { webxr = false; }
+
+    if (!window.isSecureContext) {
+      detect.textContent = "⚠️ Ouvrez cette page en https : la caméra et l'AR sont bloquées en http.";
+    } else if (webxr) {
+      detect.textContent = '✅ AR sans marqueur disponible : mode Android recommandé.';
+      document.getElementById('link-android').style.outline = '2px solid #6366f1';
+    } else {
+      detect.textContent = '📱 WebXR indisponible : utilisez le mode iPhone (marqueur).';
+      document.getElementById('link-iphone').style.outline = '2px solid #6366f1';
+    }
+  </script>
+</body>
+</html>
